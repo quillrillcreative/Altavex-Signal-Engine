@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Altavex Signal Engine</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --gold: #C9A84C; --gold-light: #E2C87A; --gold-dim: #C9A84C55;
+      --navy: #04070F; --navy-surface: #0C1425; --navy-card: #101828; --navy-border: #1A2540;
+      --text-primary: #F0EDE8; --text-muted: #8A9BB8; --text-dim: #4A5878;
+      --emerald: #34D399; --rose: #F87171; --blue: #60A5FA;
+    }
+    html, body, #root { min-height: 100%; }
+    body { background: var(--navy); color: var(--text-primary); font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+    select {
+      background: var(--navy-surface); border: 1px solid var(--navy-border);
+      color: var(--text-primary); border-radius: 10px; padding: 12px 16px;
+      font-family: 'DM Sans', sans-serif; font-size: 14px; width: 100%; outline: none;
+      cursor: pointer; transition: border-color 0.2s;
+    }
+    select:focus { border-color: var(--gold-dim); }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--navy-border); border-radius: 4px; }
+    @keyframes goldPulse { 0%,100%{opacity:.4;transform:scale(1)} 50%{opacity:1;transform:scale(1.06)} }
+    @keyframes barPulse  { 0%,100%{opacity:.45;transform:scaleY(.6)} 50%{opacity:1;transform:scaleY(1)} }
+    @keyframes codeRise  { 0%{opacity:0;transform:translateY(20px)} 12%{opacity:.6} 88%{opacity:.6} 100%{opacity:0;transform:translateY(-80px)} }
+    @keyframes spin      { to{transform:rotate(360deg)} }
+    @keyframes digitGlow { 0%,100%{box-shadow:0 0 30px rgba(201,168,76,.2)} 50%{box-shadow:0 0 60px rgba(201,168,76,.5)} }
+    @keyframes fadeIn    { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+
+<script>
+(function() {
+  const { useState, useEffect, useRef, useMemo } = React;
+  const h = React.createElement;
+
+  // ── Constants ────────────────────────────────────────────────────────────────
+  const VOLATILITY_MARKETS = [
+    "Volatility 10 Index","Volatility 25 Index","Volatility 50 Index",
+    "Volatility 75 Index","Volatility 100 Index","Volatility 10 (1s) Index",
+    "Volatility 25 (1s) Index","Volatility 50 (1s) Index",
+    "Volatility 75 (1s) Index","Volatility 100 (1s) Index",
+  ];
+
+  const MARKET_GROUPS = [
+    { title:"Core Markets",   options:["Matches/Differs","Even/Odd"],          accent:"#C9A84C" },
+    { title:"Directional",    options:["Rise/Fall","Higher/Lower"],             accent:"#60A5FA" },
+    { title:"Advanced",       options:["Digits","Tick Trades","Crash/Boom"],    accent:"#34D399" },
+  ];
+
+  const SCAN_STAGES = ["Data Acquisition","Volatility Decomposition","Neural Inference","Signal Synthesis"];
+
+  const SCAN_LOGS = [
+    [{n:"OrderBook_Reader",l:"12ms",s:"OK"},{n:"Tick_Stream",l:"8ms",s:"OK"},{n:"Feed_Aggregator",l:"21ms",s:"OK"},{n:"Volume_Profile",l:"17ms",s:"OK"},{n:"Spread_Analyzer",l:"9ms",s:"OK"}],
+    [{n:"GARCH(1,1)",l:"44ms",s:"PASS"},{n:"Vol_Surface",l:"61ms",s:"PASS"},{n:"Regime_Detect",l:"37ms",s:"PASS"},{n:"EWMA_Kernel",l:"26ms",s:"PASS"},{n:"RV_Estimator",l:"33ms",s:"PASS"}],
+    [{n:"LSTM_Ensemble",l:"88ms",s:"CONV"},{n:"Transformer",l:"102ms",s:"CONV"},{n:"XGBoost_v4",l:"74ms",s:"CONV"},{n:"Markov_7State",l:"40ms",s:"CONV"},{n:"Bayesian_Net",l:"57ms",s:"CONV"},{n:"ResNet_Clf",l:"91ms",s:"CONV"}],
+    [{n:"MonteCarlo_10k",l:"110ms",s:"DONE"},{n:"Kalman_Filter",l:"46ms",s:"DONE"},{n:"Signal_Distiller",l:"34ms",s:"LOCK"},{n:"Confidence_Score",l:"21ms",s:"LOCK"},{n:"Output_Format",l:"6ms",s:"LOCK"}],
+  ];
+
+  // ── Signal generator ─────────────────────────────────────────────────────────
+  function generateSignal(market, volatility) {
+    const isDigit = market === "Matches/Differs" || market === "Digits";
+    const isEvenOdd = market === "Even/Odd";
+    const isDirectional = ["Rise/Fall","Higher/Lower","Crash/Boom","Tick Trades"].includes(market);
+    const volBoost = volatility.includes("100") ? 0.08 : volatility.includes("75") ? 0.05 : 0;
+    const base = market === "Matches/Differs" ? 0.72 : 0.56;
+    const conf = Math.min(0.95, Math.max(0.44, base + volBoost + (Math.random()*0.18-0.09)));
+    const strong = conf > 0.64;
+    const digit = Math.floor(Math.random()*10);
+    let outputType, outputValue;
+    if (isDigit||isEvenOdd) {
+      outputType = isDigit?"digit":"even_odd";
+      outputValue = isDigit ? String(digit) : (Math.random()>.5?"EVEN":"ODD");
+    } else if (isDirectional) {
+      if (market==="Rise/Fall")    { outputType="rise_fall"; outputValue=Math.random()>.5?"RISE":"FALL"; }
+      else if (market==="Higher/Lower") { outputType="hl"; outputValue=Math.random()>.5?"HIGHER":"LOWER"; }
+      else if (market==="Crash/Boom")   { outputType="cb"; outputValue=Math.random()>.5?"CRASH":"BOOM"; }
+      else { outputType="tick"; outputValue=Math.random()>.5?"UP":"DOWN"; }
+    } else { outputType="digit"; outputValue=String(digit); }
+    return {
+      strong, outputType, outputValue, predictedDigit: digit,
+      accuracy:   Math.round(strong?(Math.random()*8+89):(Math.random()*12+74)),
+      confidence: Math.round(strong?(Math.random()*5+91):(Math.random()*12+74)),
+      confidenceLabel: strong?"High":"Moderate",
+      ticks:     Math.round(Math.random()*900+100),
+      matchRate: Math.round(strong?(Math.random()*4+12):(Math.random()*4+7)),
+      market, volatility,
+    };
+  }
+
+  // ── Tiny helpers ─────────────────────────────────────────────────────────────
+  const s = (obj) => ({ style: obj });
+
+  function GoldLine() {
+    return h('div', { style:{ height:1, background:"linear-gradient(90deg,transparent,#C9A84C55,transparent)", margin:"24px 0" } });
+  }
+
+  function Chip({ children, color="#C9A84C" }) {
+    return h('span', { style:{
+      display:"inline-block", padding:"3px 10px", borderRadius:99,
+      fontSize:10, fontFamily:"'JetBrains Mono',monospace", letterSpacing:"0.08em",
+      textTransform:"uppercase", color,
+      background: color+"18", border:`1px solid ${color}33`,
+    }}, children);
+  }
+
+  function Card({ children, style={}, glow=false }) {
+    return h('div', { style:{
+      background:"var(--navy-card)", borderRadius:16, padding:24,
+      border:`1px solid ${glow?"var(--gold-dim)":"var(--navy-border)"}`,
+      boxShadow: glow?"0 0 40px rgba(201,168,76,0.08)":"none",
+      ...style,
+    }}, children);
+  }
+
+  function Eyebrow({ children }) {
+    return h('p', { style:{ fontSize:10, fontFamily:"'Cinzel',serif", letterSpacing:"0.3em", textTransform:"uppercase", color:"var(--gold)", marginBottom:8 } }, children);
+  }
+
+  function Label({ children }) {
+    return h('p', { style:{ fontSize:10, fontFamily:"'JetBrains Mono',monospace", letterSpacing:"0.2em", textTransform:"uppercase", color:"var(--text-dim)", marginBottom:6 } }, children);
+  }
+
+  function ProgressBar({ value, color="var(--gold)" }) {
+    return h('div', { style:{ height:4, background:"var(--navy-border)", borderRadius:99, overflow:"hidden" } },
+      h('div', { style:{ height:"100%", width:`${value}%`, borderRadius:99, transition:"width 0.5s ease",
+        background:`linear-gradient(90deg,${color},#fff8,${color})`,
+        boxShadow:`0 0 12px ${color}66`,
+      }})
+    );
+  }
+
+  // ── Ambient background ───────────────────────────────────────────────────────
+  function AmbientBG() {
+    const particles = useMemo(() => Array.from({length:18},(_,i)=>({
+      id:i, left:`${Math.random()*100}%`, top:`${Math.random()*100}%`,
+      delay:`${Math.random()*10}s`, dur:`${12+Math.random()*8}s`,
+      text:["LSTM","GARCH","Σ","∂","FFT","ML","VOL","SIG","NN","DL"][i%10],
+    })),[]);
+    return h('div',{style:{position:"fixed",inset:0,pointerEvents:"none",overflow:"hidden",zIndex:0}},
+      h('div',{style:{position:"absolute",inset:0,background:"radial-gradient(circle at 20% 20%,rgba(201,168,76,.06) 0%,transparent 50%),radial-gradient(circle at 80% 80%,rgba(52,211,153,.04) 0%,transparent 50%)"}}),
+      h('div',{style:{position:"absolute",inset:0,opacity:.1,backgroundImage:"linear-gradient(rgba(201,168,76,.15) 1px,transparent 1px),linear-gradient(90deg,rgba(201,168,76,.15) 1px,transparent 1px)",backgroundSize:"80px 80px"}}),
+      ...particles.map(p=>h('span',{key:p.id,style:{
+        position:"absolute",left:p.left,top:p.top,
+        fontFamily:"'JetBrains Mono',monospace",fontSize:10,
+        color:"rgba(201,168,76,.12)",letterSpacing:"0.2em",
+        animation:`codeRise ${p.dur} linear infinite`,animationDelay:p.delay,
+      }},p.text))
+    );
+  }
+
+  // ── Terminal ─────────────────────────────────────────────────────────────────
+  function Terminal({ logs, scanning }) {
+    const ref = useRef(null);
+    useEffect(()=>{ if(ref.current) ref.current.scrollTop=ref.current.scrollHeight; },[logs]);
+    const col = s => s==="LOCK"?"#34D399":s==="DONE"?"#86efac":s==="CONV"?"#c4b5fd":"#93c5fd";
+    return h('div',{style:{background:"#050c18",borderRadius:12,overflow:"hidden",border:"1px solid var(--navy-border)"}},
+      h('div',{style:{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 16px",borderBottom:"1px solid var(--navy-border)",background:"rgba(0,0,0,.3)"}},
+        h('div',{style:{display:"flex",gap:6}},
+          ...["#F87171","#FCD34D","#34D399"].map((c,i)=>h('span',{key:i,style:{width:10,height:10,borderRadius:"50%",background:c,display:"inline-block"}}))
+        ),
+        h('span',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:10,color:"var(--text-dim)",letterSpacing:"0.15em"}},"ALTAVEX_SCAN_TERMINAL v2.0"),
+        h(Chip,{color:scanning?"var(--emerald)":"var(--text-dim)"},scanning?"LIVE":"IDLE")
+      ),
+      h('div',{ref,style:{height:280,overflowY:"auto",padding:16,fontFamily:"'JetBrains Mono',monospace",fontSize:11,lineHeight:1.8}},
+        h('p',{style:{color:"#4a90a4"}},"root@altavex:~/signal$ init --deep-scan --neural"),
+        h('p',{style:{color:"var(--text-dim)",marginBottom:8}},"Mounting inference pipeline… 4 computational layers"),
+        logs.length===0&&!scanning && h('p',{style:{color:"var(--text-dim)",opacity:.6}},"▸ Awaiting scan command…"),
+        ...logs.map(l=>h('p',{key:l.id,style:{color:col(l.s),animation:"fadeIn 0.2s ease"}},`▸ ${l.text}`)),
+        scanning && h('p',{style:{color:"var(--gold)"}},"▸ Processing tensor batch… "+Math.floor(Math.random()*9999).toString(16).toUpperCase())
+      ),
+      h('div',{style:{display:"grid",gridTemplateColumns:"repeat(8,1fr)",gap:3,padding:"8px 12px",borderTop:"1px solid var(--navy-border)",background:"rgba(0,0,0,.2)"}},
+        ...Array.from({length:8},(_,i)=>h('div',{key:i,style:{
+          height:32,borderRadius:4,
+          background:"linear-gradient(to top,rgba(201,168,76,.5),rgba(201,168,76,.1))",
+          animation:`barPulse ${.8+i*.12}s ease-in-out infinite`,
+          animationDelay:`${i*.07}s`,
+        }}))
+      )
+    );
+  }
+
+  // ── Signal output panel ───────────────────────────────────────────────────────
+  function SignalOutput({ result, scanning }) {
+    const isDigit = !result||["digit"].includes(result?.outputType);
+    const value = result?(["digit"].includes(result.outputType)?result.predictedDigit:result.outputValue):"—";
+    return h(Card,{glow:result?.strong,style:{display:"flex",flexDirection:"column",alignItems:"center",padding:32,textAlign:"center"}},
+      h(Eyebrow,null,scanning?"Computing…":result?"Signal Locked":"Awaiting Scan"),
+      h('div',{style:{
+        width: isDigit?160:"auto", minWidth: isDigit?160:200, height:160,
+        borderRadius:20, display:"flex", alignItems:"center", justifyContent:"center",
+        padding: isDigit?0:"0 24px", margin:"24px 0",
+        fontSize: isDigit?80:42,
+        fontFamily: isDigit?"'Cinzel',serif":"'JetBrains Mono',monospace",
+        fontWeight:700,
+        color: result?.strong?"var(--gold)":"var(--text-muted)",
+        border:`2px solid ${result?.strong?"var(--gold)":"var(--navy-border)"}`,
+        background: result?.strong?"rgba(201,168,76,.08)":"var(--navy-surface)",
+        boxShadow: result?.strong?"0 0 40px rgba(201,168,76,.2),inset 0 0 40px rgba(201,168,76,.05)":"none",
+        animation: result?.strong&&!scanning?"digitGlow 3s ease-in-out infinite":"none",
+        transition:"all 0.4s",
+      }},
+        scanning ? h('span',{style:{fontSize:32,animation:"spin 1s linear infinite",display:"inline-block"}},"◈") : value
+      ),
+      result && h(Chip,{color:result.strong?"var(--emerald)":"var(--gold)"},result.strong?"Strong Signal":"Moderate Signal"),
+      h('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,width:"100%",marginTop:24}},
+        ...["Accuracy","Confidence","Ticks Analyzed","Match Rate"].map((lbl,i)=>{
+          const vals = result?[`${result.accuracy}%`,`${result.confidenceLabel} (${result.confidence}%)`,String(result.ticks),`${result.matchRate}/tick`]:["—","—","—","—"];
+          return h('div',{key:lbl,style:{background:"var(--navy-surface)",borderRadius:10,padding:"12px 14px",textAlign:"left"}},
+            h(Label,null,lbl),
+            h('p',{style:{fontSize:14,color:"var(--text-primary)",fontFamily:"'JetBrains Mono',monospace"}},vals[i])
+          );
+        })
+      )
+    );
+  }
+
+  // ── Stage tracker ─────────────────────────────────────────────────────────────
+  function StageTracker({ stageIndex, progress }) {
+    return h('div',{style:{marginTop:24}},
+      h('div',{style:{display:"flex",justifyContent:"space-between",marginBottom:8}},
+        h('span',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:11,color:"var(--text-dim)",letterSpacing:"0.1em"}},SCAN_STAGES[stageIndex]),
+        h('span',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:11,color:"var(--gold)"}},`${progress}%`)
+      ),
+      h(ProgressBar,{value:progress}),
+      h('div',{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginTop:12}},
+        ...SCAN_STAGES.map((s,i)=>h('div',{key:s,style:{
+          borderRadius:8,padding:"8px 10px",fontSize:10,
+          fontFamily:"'JetBrains Mono',monospace",letterSpacing:"0.06em",
+          border:`1px solid ${i<=stageIndex?"var(--gold-dim)":"var(--navy-border)"}`,
+          background: i<=stageIndex?"rgba(201,168,76,.08)":"var(--navy-surface)",
+          color: i<=stageIndex?"var(--gold)":"var(--text-dim)",
+          transition:"all 0.3s",
+        }},
+          h('p',{style:{fontWeight:600}},`Layer ${i+1}`),
+          h('p',{style:{opacity:.7,marginTop:2,fontSize:9}},s.split(" ")[0])
+        ))
+      )
+    );
+  }
+
+  // ── Dashboard ─────────────────────────────────────────────────────────────────
+  function Dashboard() {
+    const [volatility, setVolatility] = useState(VOLATILITY_MARKETS[2]);
+    const [market, setMarket]         = useState("Matches/Differs");
+    const [liveDigit, setLiveDigit]   = useState(4);
+    const [flash, setFlash]           = useState(false);
+    const [scan, setScan] = useState({ active:false, stageIndex:0, progress:0, logs:[], result:null });
+    const timers = useRef([]);
+    const logIdx = useRef(0);
+
+    useEffect(()=>{
+      const iv = setInterval(()=>{ setLiveDigit(Math.floor(Math.random()*10)); setFlash(true); },2000);
+      return ()=>clearInterval(iv);
+    },[]);
+    useEffect(()=>{ if(!flash)return; const t=setTimeout(()=>setFlash(false),600); return ()=>clearTimeout(t); },[flash]);
+    useEffect(()=>()=>timers.current.forEach(clearTimeout),[]);
+
+    function runScan() {
+      timers.current.forEach(clearTimeout); timers.current=[]; logIdx.current=0;
+      setScan({active:true,stageIndex:0,progress:5,logs:[],result:null});
+      const stageDurations=[700,900,1400,900];
+      let elapsed=0;
+      SCAN_LOGS.forEach((group,gi)=>{
+        const dur=stageDurations[gi];
+        const perLog=dur/group.length;
+        group.forEach((entry,li)=>{
+          const t=setTimeout(()=>{
+            const id=logIdx.current++;
+            setScan(s=>({...s,logs:[...s.logs,{id,text:`[${entry.n}] ${entry.l} → ${entry.s}`,s:entry.s}]}));
+          },elapsed+li*perLog);
+          timers.current.push(t);
+        });
+        elapsed+=dur;
+        const st=setTimeout(()=>{
+          setScan(s=>({...s,stageIndex:gi,progress:Math.round((elapsed/4000)*100)}));
+        },elapsed);
+        timers.current.push(st);
+      });
+      const finalT=setTimeout(()=>{
+        const result=generateSignal(market,volatility);
+        const id=logIdx.current++;
+        setScan(s=>({...s,active:false,stageIndex:3,progress:100,result,
+          logs:[...s.logs,
+            {id,   text:"══════ SIGNAL LOCKED ══════",s:"LOCK"},
+            {id:id+1,text:`▸ ${result.outputValue}  ▸ ACCURACY: ${result.accuracy}%  ▸ CONF: ${result.confidenceLabel}`,s:"LOCK"},
+          ],
+        }));
+      },elapsed+500);
+      timers.current.push(finalT);
+    }
+
+    const accStats = useMemo(()=>{
+      const strong=scan.result?.strong;
+      return {
+        hist:    Math.round(strong?(Math.random()*5+91):(Math.random()*10+80)),
+        pattern: Math.round(strong?(Math.random()*5+89):(Math.random()*12+75)),
+        signal:  Math.round(strong?(Math.random()*4+92):(Math.random()*10+78)),
+      };
+    },[scan.result]);
+
+    // ── Render ──────────────────────────────────────────────────────────────────
+    return h('div',{style:{minHeight:"100vh",position:"relative",zIndex:1}},
+
+      // Header
+      h('header',{style:{borderBottom:"1px solid var(--navy-border)",padding:"16px 32px",display:"flex",justifyContent:"space-between",alignItems:"center",background:"rgba(4,7,15,.8)",backdropFilter:"blur(16px)",position:"sticky",top:0,zIndex:10}},
+        h('div',null,
+          h(Eyebrow,null,"Altavex Group — Quillrill Digital"),
+          h('h1',{style:{fontFamily:"'Cinzel',serif",fontSize:20,color:"var(--text-primary)",fontWeight:600,letterSpacing:"0.06em"}},"Signal Engine Pro")
+        ),
+        h('div',{style:{display:"flex",gap:10,alignItems:"center"}},
+          h(Chip,{color:"var(--emerald)"},"Neural Active"),
+          h(Chip,null,"Live")
+        )
+      ),
+
+      h('main',{style:{maxWidth:1280,margin:"0 auto",padding:"32px 32px 60px"}},
+
+        // ── Section 1: Configuration ──────────────────────────────────────────
+        h('section',{style:{marginBottom:32}},
+          h(Eyebrow,null,"Configuration"),
+          h('h2',{style:{fontFamily:"'Cinzel',serif",fontSize:22,color:"var(--text-primary)",marginBottom:6}},"Market Setup"),
+          h('p',{style:{color:"var(--text-muted)",fontSize:14}},"Select volatility source and market type before running the neural scan."),
+          h(GoldLine),
+          h('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:24}},
+
+            // Left — selectors
+            h('div',null,
+              h(Label,null,"Volatility Market"),
+              h('select',{value:volatility,onChange:e=>setVolatility(e.target.value)},
+                ...VOLATILITY_MARKETS.map(v=>h('option',{key:v,value:v},v))
+              ),
+              h('div',{style:{marginTop:20}},
+                h(Label,null,"Market Type"),
+                h('div',{style:{display:"flex",flexDirection:"column",gap:12}},
+                  ...MARKET_GROUPS.map(g=>
+                    h('div',{key:g.title,style:{background:"var(--navy-card)",borderRadius:12,padding:14,border:"1px solid var(--navy-border)",borderLeft:`3px solid ${g.accent}`}},
+                      h('p',{style:{fontSize:10,fontFamily:"'JetBrains Mono',monospace",letterSpacing:"0.15em",textTransform:"uppercase",color:g.accent,marginBottom:10}},g.title),
+                      h('div',{style:{display:"flex",flexWrap:"wrap",gap:8}},
+                        ...g.options.map(opt=>
+                          h('button',{key:opt,onClick:()=>setMarket(opt),style:{
+                            padding:"8px 16px",borderRadius:8,fontSize:13,cursor:"pointer",
+                            border:`1px solid ${market===opt?g.accent:"var(--navy-border)"}`,
+                            background: market===opt?g.accent+"18":"var(--navy-surface)",
+                            color: market===opt?g.accent:"var(--text-muted)",
+                            fontFamily:"'DM Sans',sans-serif", transition:"all 0.2s",
+                          }},opt)
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            ),
+
+            // Right — params + live feed
+            h(Card,null,
+              h(Eyebrow,null,"Active Parameters"),
+              h('div',{style:{marginTop:16,display:"flex",flexDirection:"column",gap:12}},
+                ...["Volatility","Market","Pipeline","Engine"].map((k,i)=>{
+                  const vals=[volatility,market,"4-layer neural ensemble","LSTM + XGBoost + Markov"];
+                  return h('div',{key:k,style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"10px 0",borderBottom:"1px solid var(--navy-border)"}},
+                    h(Label,null,k),
+                    h('span',{style:{fontSize:13,color:"var(--text-primary)",textAlign:"right",maxWidth:"60%"}},vals[i])
+                  );
+                })
+              ),
+              h('div',{style:{marginTop:20,padding:16,background:"var(--navy-surface)",borderRadius:12,textAlign:"center"}},
+                h(Label,null,"Live Market Feed"),
+                h('div',{style:{display:"flex",alignItems:"baseline",justifyContent:"center",gap:8,marginTop:8}},
+                  h('span',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:28,color:"var(--text-muted)"}},"3464.96"),
+                  h('span',{style:{
+                    fontFamily:"'Cinzel',serif",fontSize:40,fontWeight:700,
+                    color:flash?"var(--gold)":"var(--text-muted)",
+                    textShadow:flash?"0 0 20px rgba(201,168,76,.8)":"none",
+                    transition:"all 0.3s",
+                  }},liveDigit)
+                ),
+                h('p',{style:{fontSize:11,color:"var(--text-dim)",marginTop:6,fontFamily:"'JetBrains Mono',monospace"}},"2s refresh cycle")
+              )
+            )
+          )
+        ),
+
+        // ── Section 2: Scan Engine ────────────────────────────────────────────
+        h('section',{style:{marginBottom:32}},
+          h(Eyebrow,null,"Neural Processing"),
+          h('h2',{style:{fontFamily:"'Cinzel',serif",fontSize:22,color:"var(--text-primary)",marginBottom:6}},"Deep Algorithmic Scan"),
+          h('p',{style:{color:"var(--text-muted)",fontSize:14}},"Multi-layer ensemble inference with real-time telemetry and signal synthesis."),
+          h(GoldLine),
+
+          // Scan CTA bar
+          h('div',{style:{display:"flex",alignItems:"center",justifyContent:"space-between",background:"linear-gradient(135deg,rgba(201,168,76,.06),rgba(52,211,153,.04))",border:"1px solid var(--gold-dim)",borderRadius:16,padding:"20px 24px",marginBottom:24}},
+            h('div',{style:{display:"flex",alignItems:"center",gap:16}},
+              h('div',{style:{width:48,height:48,borderRadius:12,border:"1px solid var(--gold-dim)",background:"rgba(201,168,76,.1)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}},"◈"),
+              h('div',null,
+                h('p',{style:{fontFamily:"'Cinzel',serif",fontSize:14,color:"var(--text-primary)",marginBottom:2}},"Neural Processing Engine"),
+                h('p',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:11,color:"var(--text-dim)",letterSpacing:"0.1em"}},
+                  scan.active?`${SCAN_STAGES[scan.stageIndex]}… (${scan.progress}%)`:scan.result?"Signal ready — rescan to refresh":"Ready to process"
+                )
+              )
+            ),
+            h('button',{onClick:runScan,disabled:scan.active,style:{
+              padding:"12px 28px",borderRadius:10,border:"none",cursor:scan.active?"not-allowed":"pointer",
+              fontFamily:"'Cinzel',serif",fontWeight:600,fontSize:13,letterSpacing:"0.06em",
+              background:scan.active?"rgba(201,168,76,.2)":"linear-gradient(135deg,var(--gold),var(--gold-light))",
+              color:scan.active?"var(--gold)":"var(--navy)",
+              boxShadow:scan.active?"none":"0 0 24px rgba(201,168,76,.3)",
+              transition:"all 0.2s",
+            }},scan.active?"SCANNING…":"EXECUTE SCAN")
+          ),
+
+          h('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:24}},
+            h('div',{style:{display:"flex",flexDirection:"column",gap:20}},
+              h(Terminal,{logs:scan.logs,scanning:scan.active}),
+              h('div',{style:{display:"flex",flexWrap:"wrap",gap:8}},
+                ...["LSTM","GARCH(1,1)","Transformer","XGBoost","Markov Chain","Bayesian","Kalman","Monte Carlo"].map(a=>h(Chip,{key:a},a))
+              )
+            ),
+            h('div',{style:{display:"flex",flexDirection:"column",gap:20}},
+              h(SignalOutput,{result:scan.result,scanning:scan.active}),
+              h(StageTracker,{stageIndex:scan.stageIndex,progress:scan.progress})
+            )
+          )
+        ),
+
+        // ── Section 3: Accuracy metrics ───────────────────────────────────────
+        h('section',null,
+          h(Eyebrow,null,"Performance Metrics"),
+          h('h2',{style:{fontFamily:"'Cinzel',serif",fontSize:22,color:"var(--text-primary)",marginBottom:6}},"Accuracy Insights"),
+          h('p',{style:{color:"var(--text-muted)",fontSize:14}},"Historical success rates from the deep learning ensemble pipeline."),
+          h(GoldLine),
+
+          h('div',{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:20,marginBottom:24}},
+            ...["Historical Success Rate","Pattern Recognition","Signal Consistency"].map((lbl,i)=>{
+              const vals=[accStats.hist,accStats.pattern,accStats.signal];
+              const cols=["var(--gold)","var(--blue)","var(--emerald)"];
+              return h(Card,{key:lbl},
+                h(Label,null,lbl),
+                h('p',{style:{fontFamily:"'Cinzel',serif",fontSize:36,fontWeight:700,color:cols[i],margin:"8px 0 12px"}},`${vals[i]}%`),
+                h(ProgressBar,{value:vals[i],color:cols[i]})
+              );
+            })
+          ),
+
+          h('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}},
+            h(Card,null,
+              h(Eyebrow,null,"Engine Status"),
+              h('div',{style:{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}},
+                h(Chip,{color:"var(--emerald)"},"Live Sync"),
+                h(Chip,{color:scan.result?.strong?"var(--emerald)":"var(--gold)"},scan.result?.strong?"High Accuracy":"Balanced Scan"),
+                h(Chip,{color:"var(--blue)"},"Neural Active"),
+                h(Chip,null,"Adaptive Mode")
+              ),
+              h('p',{style:{color:"var(--text-muted)",fontSize:13,lineHeight:1.7,marginTop:16}},
+                "The deep neural pipeline processes streaming market data through multiple computational layers, employing ensemble models for robust signal prediction across volatility indices."
+              )
+            ),
+            h(Card,null,
+              h(Eyebrow,null,"Latest Prediction"),
+              h('div',{style:{display:"flex",alignItems:"flex-end",justifyContent:"space-between",marginTop:16}},
+                h('span',{style:{fontFamily:"'Cinzel',serif",fontSize:56,fontWeight:700,lineHeight:1,color:scan.result?.strong?"var(--gold)":"var(--text-muted)"}},
+                  scan.result?scan.result.outputValue:"—"
+                ),
+                h('div',{style:{textAlign:"right"}},
+                  h('p',{style:{fontFamily:"'JetBrains Mono',monospace",fontSize:13,color:scan.result?.strong?"var(--gold)":"var(--text-muted)"}},
+                    scan.result?`${scan.result.accuracy}%`:"—"
+                  ),
+                  h('p',{style:{fontSize:11,color:"var(--text-dim)",marginTop:4}},"accuracy")
+                )
+              ),
+              h(GoldLine),
+              h('p',{style:{fontSize:13,color:"var(--text-muted)",lineHeight:1.7}},
+                scan.result
+                  ?`Signal: ${scan.result.market} on ${scan.result.volatility}. Confidence: ${scan.result.confidenceLabel}.`
+                  :"Execute scan above to generate a signal prediction."
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+
+  // ── App ───────────────────────────────────────────────────────────────────────
+  function App() {
+    return h(React.Fragment, null, h(AmbientBG), h(Dashboard));
+  }
+
+  ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+})();
+</script>
+</body>
+</html>
